@@ -1,0 +1,494 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFamilyCode(code) {
+      return code is string && code.size() >= 3 && code.size() <= 32 && code.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isMember(familyId) {
+      return exists(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid));
+    }
+
+    // 2027-01-01T00:00:00+03:00 (Moscow time) == 2026-12-31T21:00:00Z
+    function isRevealed() {
+      return request.time >= timestamp.date(2026, 12, 31) + duration.value(21, 'h');
+    }
+
+    function isValidFamily(data) {
+      return data.keys().hasAll(['code', 'createdByUid', 'revealAtIso', 'createdAt'])
+        && data.keys().hasOnly(['code', 'createdByUid', 'revealAtIso', 'createdAt'])
+        && isValidFamilyCode(data.code)
+        && isValidId(data.createdByUid)
+        && data.revealAtIso is string && data.revealAtIso.size() >= 1 && data.revealAtIso.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMember(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'joinedAt'])
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidWish(data) {
+      return data.keys().hasAll(['ownerUid', 'ownerName', 'body', 'isClaimed', 'colorIndex', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'ownerName', 'body', 'isClaimed', 'colorIndex', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 32
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 300
+        && data.isClaimed is bool
+        && data.colorIndex is int && data.colorIndex >= 0 && data.colorIndex <= 15
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClaim(data, wishId) {
+      return data.keys().hasAll(['wishId', 'wishOwnerUid', 'takerUid', 'takerName', 'claimedAt'])
+        && data.keys().hasOnly(['wishId', 'wishOwnerUid', 'takerUid', 'takerName', 'claimedAt'])
+        && data.wishId == wishId
+        && isValidId(data.wishOwnerUid)
+        && isValidId(data.takerUid)
+        && data.takerName is string && data.takerName.size() >= 1 && data.takerName.size() <= 32
+        && data.claimedAt is timestamp;
+    }
+
+    function isHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidSantaPlayer(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'seatIndex', 'shirtColor', 'hatColor', 'wishText', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'seatIndex', 'shirtColor', 'hatColor', 'wishText', 'joinedAt', 'updatedAt'])
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.seatIndex is int && data.seatIndex >= 0 && data.seatIndex <= 11
+        && isHexColor(data.shirtColor)
+        && isHexColor(data.hatColor)
+        && data.wishText is string && data.wishText.size() >= 1 && data.wishText.size() <= 300
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSantaState(data) {
+      return data.keys().hasAll(['status', 'roundNumber', 'allowDuplicatesAndSelf', 'startedByUid', 'startedByName', 'updatedAt'])
+        && data.keys().hasOnly(['status', 'roundNumber', 'allowDuplicatesAndSelf', 'startedByUid', 'startedByName', 'updatedAt'])
+        && (data.status == 'lobby' || data.status == 'started')
+        && data.roundNumber is int && data.roundNumber >= 0 && data.roundNumber <= 9999
+        && data.allowDuplicatesAndSelf is bool
+        && isValidId(data.startedByUid)
+        && data.startedByName is string && data.startedByName.size() >= 1 && data.startedByName.size() <= 32
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSantaAssignment(data, takerUid) {
+      return data.keys().hasAll(['takerUid', 'takerName', 'targetUid', 'targetName', 'wishText', 'roundNumber', 'allowDuplicatesAndSelf', 'assignedAt'])
+        && data.keys().hasOnly(['takerUid', 'takerName', 'targetUid', 'targetName', 'wishText', 'roundNumber', 'allowDuplicatesAndSelf', 'assignedAt'])
+        && data.takerUid == takerUid
+        && data.takerName is string && data.takerName.size() >= 1 && data.takerName.size() <= 32
+        && isValidId(data.targetUid)
+        && data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 32
+        && data.wishText is string && data.wishText.size() >= 1 && data.wishText.size() <= 300
+        && data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 9999
+        && data.allowDuplicatesAndSelf is bool
+        && data.assignedAt is timestamp;
+    }
+
+    function isBuildingLv(val) {
+      return val is int && val >= 0 && val <= 3;
+    }
+
+    function isBoundedStringList(lst, maxSize) {
+      return lst is list
+        && lst.size() <= maxSize
+        && (lst.size() == 0 || (lst[0] is string && lst[0].size() <= 40));
+    }
+
+    function isValidTownState(data) {
+      return data.keys().hasAll([
+          'factoryLv', 'bakeryLv', 'postLv', 'workshopLv', 'observatoryLv', 'stableLv',
+          'decorRink', 'decorArch', 'decorSnowmen', 'decorLanterns', 'decorTrain', 'decorFireworks',
+          'totalContributed', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'factoryLv', 'bakeryLv', 'postLv', 'workshopLv', 'observatoryLv', 'stableLv',
+          'decorRink', 'decorArch', 'decorSnowmen', 'decorLanterns', 'decorTrain', 'decorFireworks',
+          'totalContributed', 'updatedByUid', 'updatedByName', 'updatedAt'
+        ])
+        && isBuildingLv(data.factoryLv)
+        && isBuildingLv(data.bakeryLv)
+        && isBuildingLv(data.postLv)
+        && isBuildingLv(data.workshopLv)
+        && isBuildingLv(data.observatoryLv)
+        && isBuildingLv(data.stableLv)
+        && data.decorRink is bool
+        && data.decorArch is bool
+        && data.decorSnowmen is bool
+        && data.decorLanterns is bool
+        && data.decorTrain is bool
+        && data.decorFireworks is bool
+        && data.totalContributed is int && data.totalContributed >= 0 && data.totalContributed <= 9999999
+        && isValidId(data.updatedByUid)
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 32
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTownProfile(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'candies', 'totalEarned', 'contributedCandies',
+          'cottageLv', 'cottageRoofColor', 'cottageWallColor',
+          'streakDays', 'lastDailyClaimDay',
+          'completedTaskIds', 'answeredQuizIds', 'unlockedItems',
+          'equippedHat', 'equippedScarf', 'equippedShirt',
+          'equippedOrnamentShape', 'equippedOrnamentPattern', 'equippedGiftStyle',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'candies', 'totalEarned', 'contributedCandies',
+          'cottageLv', 'cottageRoofColor', 'cottageWallColor',
+          'streakDays', 'lastDailyClaimDay',
+          'completedTaskIds', 'answeredQuizIds', 'unlockedItems',
+          'equippedHat', 'equippedScarf', 'equippedShirt',
+          'equippedOrnamentShape', 'equippedOrnamentPattern', 'equippedGiftStyle',
+          'updatedAt'
+        ])
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.candies is int && data.candies >= 0 && data.candies <= 999999
+        && data.totalEarned is int && data.totalEarned >= 0 && data.totalEarned <= 999999
+        && data.contributedCandies is int && data.contributedCandies >= 0 && data.contributedCandies <= 999999
+        && isBuildingLv(data.cottageLv)
+        && isHexColor(data.cottageRoofColor)
+        && isHexColor(data.cottageWallColor)
+        && data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 365
+        && data.lastDailyClaimDay is string && data.lastDailyClaimDay.size() <= 12
+        && isBoundedStringList(data.completedTaskIds, 40)
+        && isBoundedStringList(data.answeredQuizIds, 40)
+        && isBoundedStringList(data.unlockedItems, 80)
+        && data.equippedHat is string && data.equippedHat.size() >= 1 && data.equippedHat.size() <= 32
+        && data.equippedScarf is string && data.equippedScarf.size() >= 1 && data.equippedScarf.size() <= 32
+        && data.equippedShirt is string && data.equippedShirt.size() >= 1 && data.equippedShirt.size() <= 32
+        && data.equippedOrnamentShape is string && data.equippedOrnamentShape.size() >= 1 && data.equippedOrnamentShape.size() <= 32
+        && data.equippedOrnamentPattern is string && data.equippedOrnamentPattern.size() >= 1 && data.equippedOrnamentPattern.size() <= 32
+        && data.equippedGiftStyle is string && data.equippedGiftStyle.size() >= 1 && data.equippedGiftStyle.size() <= 32
+        && data.updatedAt is timestamp;
+    }
+
+    match /families/{familyId} {
+      allow get: if isSignedIn() && isValidFamilyCode(familyId);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidFamilyCode(familyId)
+        && isValidFamily(incoming())
+        && incoming().code == familyId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid));
+      allow update, delete: if false;
+
+      match /members/{memberId} {
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(memberId)
+          && (memberId == request.auth.uid || isMember(familyId));
+        allow list: if false;
+        allow create: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(memberId)
+          && memberId == request.auth.uid
+          && isValidMember(incoming(), memberId)
+          && incoming().joinedAt == request.time
+          && existsAfter(/databases/$(database)/documents/families/$(familyId));
+        allow update: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(memberId)
+          && memberId == request.auth.uid
+          && isValidMember(incoming(), memberId)
+          && incoming().uid == existing().uid
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName']);
+        allow delete: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(memberId)
+          && memberId == request.auth.uid;
+      }
+
+      match /wishes/{wishId} {
+        allow get: if isSignedIn() && isValidFamilyCode(familyId) && isValidId(wishId) && isMember(familyId);
+        allow list: if isSignedIn() && isValidFamilyCode(familyId) && isMember(familyId);
+
+        allow create: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(wishId)
+          && isValidWish(incoming())
+          && incoming().ownerUid == request.auth.uid
+          && incoming().isClaimed == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isMember(familyId);
+
+        allow update: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(wishId)
+          && isValidWish(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isMember(familyId)
+          && (
+            // Action: Owner edits their wish text or ornament color
+            (
+              existing().ownerUid == request.auth.uid
+              && incoming().isClaimed == existing().isClaimed
+              && incoming().diff(existing()).affectedKeys().hasOnly(['body', 'ownerName', 'colorIndex', 'updatedAt'])
+            ) ||
+            // Action: Another member claims this wish atomically with claims/{wishId}
+            (
+              existing().ownerUid != request.auth.uid
+              && existing().isClaimed == false
+              && incoming().isClaimed == true
+              && incoming().diff(existing()).affectedKeys().hasOnly(['isClaimed', 'updatedAt'])
+              && existsAfter(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId))
+              && getAfter(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId)).data.takerUid == request.auth.uid
+            ) ||
+            // Action: Taker releases their claim atomically with deleting claims/{wishId}
+            (
+              existing().ownerUid != request.auth.uid
+              && existing().isClaimed == true
+              && incoming().isClaimed == false
+              && incoming().diff(existing()).affectedKeys().hasOnly(['isClaimed', 'updatedAt'])
+              && get(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId)).data.takerUid == request.auth.uid
+              && !existsAfter(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId))
+            )
+          );
+
+        allow delete: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(wishId)
+          && isMember(familyId)
+          && existing().ownerUid == request.auth.uid
+          && !existsAfter(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId));
+      }
+
+      match /claims/{wishId} {
+        // Owner CANNOT read who claimed their wish before 2027-01-01 00:00 MSK
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(wishId)
+          && isMember(familyId)
+          && (existing().wishOwnerUid != request.auth.uid || isRevealed());
+
+        allow list: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isMember(familyId)
+          && (resource.data.wishOwnerUid != request.auth.uid || isRevealed());
+
+        allow create: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(wishId)
+          && isValidClaim(incoming(), wishId)
+          && incoming().takerUid == request.auth.uid
+          && incoming().wishOwnerUid != request.auth.uid
+          && incoming().claimedAt == request.time
+          && isMember(familyId)
+          && exists(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId))
+          && get(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId)).data.ownerUid == incoming().wishOwnerUid
+          && get(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId)).data.isClaimed == false
+          && getAfter(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId)).data.isClaimed == true;
+
+        allow update: if false;
+
+        allow delete: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(wishId)
+          && isMember(familyId)
+          && (
+            (
+              existing().takerUid == request.auth.uid
+              && getAfter(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId)).data.isClaimed == false
+            ) || (
+              existing().wishOwnerUid == request.auth.uid
+              && !existsAfter(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId))
+            )
+          );
+      }
+
+      match /santaPlayers/{playerId} {
+        allow get: if isSignedIn() && isValidFamilyCode(familyId) && isValidId(playerId) && isMember(familyId);
+        allow list: if isSignedIn() && isValidFamilyCode(familyId) && isMember(familyId);
+
+        allow create: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(playerId)
+          && playerId == request.auth.uid
+          && isMember(familyId)
+          && isValidSantaPlayer(incoming(), playerId)
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(playerId)
+          && playerId == request.auth.uid
+          && isMember(familyId)
+          && isValidSantaPlayer(incoming(), playerId)
+          && incoming().uid == existing().uid
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'seatIndex', 'shirtColor', 'hatColor', 'wishText', 'updatedAt']);
+
+        allow delete: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(playerId)
+          && playerId == request.auth.uid
+          && isMember(familyId);
+      }
+
+      match /santaState/{stateId} {
+        allow get: if isSignedIn() && isValidFamilyCode(familyId) && stateId == 'current' && isMember(familyId);
+        allow list: if false;
+
+        allow create: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && stateId == 'current'
+          && isMember(familyId)
+          && isValidSantaState(incoming())
+          && incoming().startedByUid == request.auth.uid
+          && incoming().updatedAt == request.time;
+
+        allow update: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && stateId == 'current'
+          && isMember(familyId)
+          && isValidSantaState(incoming())
+          && incoming().startedByUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && incoming().roundNumber >= existing().roundNumber
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'roundNumber', 'allowDuplicatesAndSelf', 'startedByUid', 'startedByName', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      match /santaAssignments/{takerUid} {
+        // Strictly private: each participant can only read their own drawn card
+        allow get: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(takerUid)
+          && isMember(familyId)
+          && takerUid == request.auth.uid;
+
+        allow list: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isMember(familyId)
+          && resource.data.takerUid == request.auth.uid;
+
+        allow create, update: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(takerUid)
+          && isMember(familyId)
+          && isValidSantaAssignment(incoming(), takerUid)
+          && incoming().assignedAt == request.time
+          && exists(/databases/$(database)/documents/families/$(familyId)/santaPlayers/$(takerUid))
+          && exists(/databases/$(database)/documents/families/$(familyId)/santaPlayers/$(incoming().targetUid))
+          && getAfter(/databases/$(database)/documents/families/$(familyId)/santaState/current).data.roundNumber == incoming().roundNumber
+          && getAfter(/databases/$(database)/documents/families/$(familyId)/santaState/current).data.updatedAt == request.time;
+
+        allow delete: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(takerUid)
+          && isMember(familyId)
+          && takerUid == request.auth.uid;
+      }
+
+      match /townState/{stateId} {
+        allow get: if isSignedIn() && isValidFamilyCode(familyId) && stateId == 'current' && isMember(familyId);
+        allow list: if false;
+
+        allow create: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && stateId == 'current'
+          && isMember(familyId)
+          && isValidTownState(incoming())
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().updatedAt == request.time;
+
+        allow update: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && stateId == 'current'
+          && isMember(familyId)
+          && isValidTownState(incoming())
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && incoming().factoryLv >= existing().factoryLv
+          && incoming().bakeryLv >= existing().bakeryLv
+          && incoming().postLv >= existing().postLv
+          && incoming().workshopLv >= existing().workshopLv
+          && incoming().observatoryLv >= existing().observatoryLv
+          && incoming().stableLv >= existing().stableLv
+          && incoming().totalContributed >= existing().totalContributed
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'factoryLv', 'bakeryLv', 'postLv', 'workshopLv', 'observatoryLv', 'stableLv',
+            'decorRink', 'decorArch', 'decorSnowmen', 'decorLanterns', 'decorTrain', 'decorFireworks',
+            'totalContributed', 'updatedByUid', 'updatedByName', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+
+      match /townProfiles/{profileId} {
+        allow get: if isSignedIn() && isValidFamilyCode(familyId) && isValidId(profileId) && isMember(familyId);
+        allow list: if isSignedIn() && isValidFamilyCode(familyId) && isMember(familyId);
+
+        allow create: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(profileId)
+          && profileId == request.auth.uid
+          && isMember(familyId)
+          && isValidTownProfile(incoming(), profileId)
+          && incoming().updatedAt == request.time;
+
+        allow update: if isSignedIn()
+          && isValidFamilyCode(familyId)
+          && isValidId(profileId)
+          && profileId == request.auth.uid
+          && isMember(familyId)
+          && isValidTownProfile(incoming(), profileId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'candies', 'totalEarned', 'contributedCandies',
+            'cottageLv', 'cottageRoofColor', 'cottageWallColor',
+            'streakDays', 'lastDailyClaimDay',
+            'completedTaskIds', 'answeredQuizIds', 'unlockedItems',
+            'equippedHat', 'equippedScarf', 'equippedShirt',
+            'equippedOrnamentShape', 'equippedOrnamentPattern', 'equippedGiftStyle',
+            'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+    }
+  }
+}

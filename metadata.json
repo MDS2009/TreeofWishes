@@ -1,0 +1,6 @@
+{
+  "name": "Семейная ёлка желаний",
+  "description": "Интерактивная 3D-комната желаний для семьи с ёлкой, письмами Деду Морозу, стилями отрисовки и поддержкой моделей Blender.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

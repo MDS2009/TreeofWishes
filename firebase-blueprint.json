@@ -1,0 +1,398 @@
+{
+  "entities": {
+    "Family": {
+      "title": "Family",
+      "description": "Семейная комната желаний, объединяющая участников по общему коду.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Уникальный код семьи для входа (латиница, цифры, дефис, подчёркивание)."
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID создателя семьи."
+        },
+        "revealAtIso": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO-дата открытия имён дарителей (2027-01-01T00:00:00+03:00)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Серверное время создания семьи."
+        }
+      },
+      "required": ["code", "createdByUid", "revealAtIso", "createdAt"]
+    },
+    "FamilyMember": {
+      "title": "FamilyMember",
+      "description": "Публичный профиль участника внутри семьи без PII (без email).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID пользователя из Firebase Auth."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Имя участника на шариках и подарках."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Серверное время вступления в семью."
+        }
+      },
+      "required": ["uid", "displayName", "joinedAt"]
+    },
+    "Wish": {
+      "title": "Wish",
+      "description": "Желание на ёлке. Не содержит имени дарителя для защиты тайны до Нового года.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID автора желания."
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Имя автора желания."
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Текст письма Деду Морозу."
+        },
+        "isClaimed": {
+          "type": "boolean",
+          "description": "Флаг: шарик сменил цвет и под ёлкой появился подарок."
+        },
+        "colorIndex": {
+          "type": "integer",
+          "description": "Индекс палитры упаковки подарка."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Серверное время создания."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Серверное время обновления."
+        }
+      },
+      "required": ["ownerUid", "ownerName", "body", "isClaimed", "colorIndex", "createdAt", "updatedAt"]
+    },
+    "WishClaim": {
+      "title": "WishClaim",
+      "description": "Секретная запись о дарителе. Чтение автором желания заблокировано правилами до 2027-01-01 00:00 МСК.",
+      "type": "object",
+      "properties": {
+        "wishId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID связанного желания."
+        },
+        "wishOwnerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID автора желания (используется правилами для скрытия)."
+        },
+        "takerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID дарителя."
+        },
+        "takerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Имя дарителя."
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Серверное время выбора желания."
+        }
+      },
+      "required": ["wishId", "wishOwnerUid", "takerUid", "takerName", "claimedAt"]
+    },
+    "SantaPlayer": {
+      "title": "SantaPlayer",
+      "description": "Участник игры «Тайный Санта», сидящий на диване в комнате ожидания.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID участника."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Имя над персонажем на диване."
+        },
+        "seatIndex": {
+          "type": "integer",
+          "description": "Индекс места на диванах (0..11)."
+        },
+        "shirtColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "maxLength": 7,
+          "description": "Цвет свитера персонажа."
+        },
+        "hatColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "maxLength": 7,
+          "description": "Цвет шапочки персонажа."
+        },
+        "wishText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Текст карточки желания для жеребьёвки."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Серверное время посадки на диван."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Серверное время обновления."
+        }
+      },
+      "required": ["uid", "displayName", "seatIndex", "shirtColor", "hatColor", "wishText", "joinedAt", "updatedAt"]
+    },
+    "SantaState": {
+      "title": "SantaState",
+      "description": "Состояние текущей игры «Тайный Санта» в семье.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["lobby", "started"],
+          "description": "Текущий этап игры."
+        },
+        "roundNumber": {
+          "type": "integer",
+          "description": "Номер раунда жеребьёвки."
+        },
+        "allowDuplicatesAndSelf": {
+          "type": "boolean",
+          "description": "Разрешать ли повторы одной карточки и выпадение своей же карточки."
+        },
+        "startedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID запустившего жеребьёвку."
+        },
+        "startedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Имя запустившего жеребьёвку."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Серверное время последнего запуска."
+        }
+      },
+      "required": ["status", "roundNumber", "allowDuplicatesAndSelf", "startedByUid", "startedByName", "updatedAt"]
+    },
+    "SantaAssignment": {
+      "title": "SantaAssignment",
+      "description": "Выпавшая карточка желания для конкретного участника (доступна только ему).",
+      "type": "object",
+      "properties": {
+        "takerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID получателя карточки."
+        },
+        "takerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Имя получателя карточки."
+        },
+        "targetUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID автора выпавшей карточки."
+        },
+        "targetName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Имя автора выпавшей карточки."
+        },
+        "wishText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Текст выпавшей карточки желания."
+        },
+        "roundNumber": {
+          "type": "integer",
+          "description": "Номер раунда жеребьёвки."
+        },
+        "allowDuplicatesAndSelf": {
+          "type": "boolean",
+          "description": "Были ли разрешены повторы и своя карточка."
+        },
+        "assignedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Серверное время выдачи карточки."
+        }
+      },
+      "required": ["takerUid", "takerName", "targetUid", "targetName", "wishText", "roundNumber", "allowDuplicatesAndSelf", "assignedAt"]
+    },
+    "TownState": {
+      "title": "TownState",
+      "description": "Общий прогресс восстановления города зверей и фабрики подарков семьи.",
+      "type": "object",
+      "properties": {
+        "factoryLv": { "type": "integer", "description": "Уровень фабрики подарков Деда Мороза (0..3)." },
+        "bakeryLv": { "type": "integer", "description": "Уровень пекарни Мишки (0..3)." },
+        "postLv": { "type": "integer", "description": "Уровень почты Лисы (0..3)." },
+        "workshopLv": { "type": "integer", "description": "Уровень мастерской Зайца (0..3)." },
+        "observatoryLv": { "type": "integer", "description": "Уровень обсерватории Совы (0..3)." },
+        "stableLv": { "type": "integer", "description": "Уровень терема Оленя (0..3)." },
+        "decorRink": { "type": "boolean", "description": "Открыт ли центральный каток с ёлкой." },
+        "decorArch": { "type": "boolean", "description": "Открыта ли сияющая входная арка." },
+        "decorSnowmen": { "type": "boolean", "description": "Открыта ли аллея снеговиков." },
+        "decorLanterns": { "type": "boolean", "description": "Открыты ли праздничные уличные фонари." },
+        "decorTrain": { "type": "boolean", "description": "Открыт ли праздничный паровозик вокруг площади." },
+        "decorFireworks": { "type": "boolean", "description": "Открыт ли салют над площадью." },
+        "totalContributed": { "type": "integer", "description": "Всего конфет вложено семьёй." },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID участника, последним улучшившего город."
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Имя участника."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Серверное время обновления."
+        }
+      },
+      "required": [
+        "factoryLv", "bakeryLv", "postLv", "workshopLv", "observatoryLv", "stableLv",
+        "decorRink", "decorArch", "decorSnowmen", "decorLanterns", "decorTrain", "decorFireworks",
+        "totalContributed", "updatedByUid", "updatedByName", "updatedAt"
+      ]
+    },
+    "TownProfile": {
+      "title": "TownProfile",
+      "description": "Личный профиль игрока: конфеты, серия входов, личный домик, выполненные задания и косметика.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "candies": { "type": "integer", "description": "Текущий баланс конфет." },
+        "totalEarned": { "type": "integer", "description": "Всего заработано конфет." },
+        "contributedCandies": { "type": "integer", "description": "Всего вложено в общий город." },
+        "cottageLv": { "type": "integer", "description": "Уровень личного домика (0..3)." },
+        "cottageRoofColor": { "type": "string", "maxLength": 7, "pattern": "^#[0-9a-fA-F]{6}$" },
+        "cottageWallColor": { "type": "string", "maxLength": 7, "pattern": "^#[0-9a-fA-F]{6}$" },
+        "streakDays": { "type": "integer", "description": "Длина серии ежедневных входов." },
+        "lastDailyClaimDay": { "type": "string", "maxLength": 12 },
+        "completedTaskIds": { "type": "array", "description": "ID выполненных праздничных заданий (<= 40)." },
+        "answeredQuizIds": { "type": "array", "description": "ID решённых новогодних загадок (<= 40)." },
+        "unlockedItems": { "type": "array", "description": "ID купленных предметов кастомизации (<= 80)." },
+        "equippedHat": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "equippedScarf": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "equippedShirt": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "equippedOrnamentShape": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "equippedOrnamentPattern": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "equippedGiftStyle": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "displayName", "candies", "totalEarned", "contributedCandies",
+        "cottageLv", "cottageRoofColor", "cottageWallColor",
+        "streakDays", "lastDailyClaimDay",
+        "completedTaskIds", "answeredQuizIds", "unlockedItems",
+        "equippedHat", "equippedScarf", "equippedShirt",
+        "equippedOrnamentShape", "equippedOrnamentPattern", "equippedGiftStyle",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/families/{familyId}": {
+      "schema": { "$ref": "#/entities/Family" },
+      "description": "Корневые документы семейных комнат."
+    },
+    "/families/{familyId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/FamilyMember" },
+      "description": "Участники семьи (без email/PII)."
+    },
+    "/families/{familyId}/wishes/{wishId}": {
+      "schema": { "$ref": "#/entities/Wish" },
+      "description": "Публичные внутри семьи желания, отображаемые шариками на ёлке."
+    },
+    "/families/{familyId}/claims/{wishId}": {
+      "schema": { "$ref": "#/entities/WishClaim" },
+      "description": "Тайные бронирования подарков с серверной защитой от автора до Нового года."
+    },
+    "/families/{familyId}/santaPlayers/{playerId}": {
+      "schema": { "$ref": "#/entities/SantaPlayer" },
+      "description": "Участники, сидящие на диванах в комнате «Тайный Санта»."
+    },
+    "/families/{familyId}/santaState/{stateId}": {
+      "schema": { "$ref": "#/entities/SantaState" },
+      "description": "Текущий статус и настройки раунда «Тайного Санты» (документ current)."
+    },
+    "/families/{familyId}/santaAssignments/{takerUid}": {
+      "schema": { "$ref": "#/entities/SantaAssignment" },
+      "description": "Личная выпавшая карточка желания (читать может только сам takerUid)."
+    },
+    "/families/{familyId}/townState/{stateId}": {
+      "schema": { "$ref": "#/entities/TownState" },
+      "description": "Общий прогресс восстановления города зверей и фабрики подарков (документ current)."
+    },
+    "/families/{familyId}/townProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/TownProfile" },
+      "description": "Личные профили участников в городе: конфеты, серия входов, домик и косметика."
+    }
+  }
+}

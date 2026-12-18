@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Lobster", Georgia, serif;
+  --font-sans: "Nunito", system-ui, -apple-system, sans-serif;
+  --color-berry: #e4475b;
+  --color-berry-dark: #c73549;
+  --color-pine: #2f8f6b;
+  --color-pine-dark: #247254;
+  --color-gold: #ffd76a;
+  --color-parchment: #fff8ec;
+  --color-parchment-border: #d9cdb8;
+  --color-ink: #232a45;
+  --color-slate-room: #4a505c;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    background-color: #4a505c;
+    color: #f4f7ff;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
