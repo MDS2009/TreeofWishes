@@ -93,44 +93,47 @@ export function createStylePostMaterial(isMobile = false): {
         float lEdge = 0.0;
 
         if (uMobile > 0.5) {
-          // Fast 4-tap edge detector for phones & tablets (~3x fewer texture fetches)
+          // Finer, lighter 4-tap edge detector for sharp mobile screens
+          float mRadius = radius * 0.62;
           vec2 d4[4];
           d4[0] = vec2(1.0, 0.0);
           d4[1] = vec2(-1.0, 0.0);
           d4[2] = vec2(0.0, 1.0);
           d4[3] = vec2(0.0, -1.0);
           for (int i = 0; i < 4; i++) {
-            vec2 uInner = uv + d4[i] * radius * px;
+            vec2 uInner = uv + d4[i] * mRadius * px;
             float d1 = texture2D(tDepth, uInner).r;
-            dEdge += abs(d1 - d0) * 2.1;
+            dEdge += abs(d1 - d0) * 1.25;
             vec3 c1 = sampleSrgb(uInner);
-            cEdge += length(c1 - c0) * 1.6;
-            lEdge += abs(luma(c1) - l0) * 1.6;
+            cEdge += length(c1 - c0) * 0.82;
+            lEdge += abs(luma(c1) - l0) * 0.82;
           }
-        } else {
-          vec2 dirs[8];
-          dirs[0] = vec2(1.0, 0.0);
-          dirs[1] = vec2(-1.0, 0.0);
-          dirs[2] = vec2(0.0, 1.0);
-          dirs[3] = vec2(0.0, -1.0);
-          dirs[4] = vec2(0.707, 0.707);
-          dirs[5] = vec2(-0.707, -0.707);
-          dirs[6] = vec2(0.707, -0.707);
-          dirs[7] = vec2(-0.707, 0.707);
+          float rawMobile = dEdge * 20.0 + cEdge * (colorWeight * 0.42) + lEdge * (colorWeight * 0.48);
+          return smoothstep(0.16, 0.44, rawMobile);
+        }
 
-          for (int i = 0; i < 8; i++) {
-            vec2 uInner = uv + dirs[i] * radius * px;
-            vec2 uOuter = uv + dirs[i] * (radius * 1.68) * px;
-            float w = i < 4 ? 1.0 : 0.65;
+        vec2 dirs[8];
+        dirs[0] = vec2(1.0, 0.0);
+        dirs[1] = vec2(-1.0, 0.0);
+        dirs[2] = vec2(0.0, 1.0);
+        dirs[3] = vec2(0.0, -1.0);
+        dirs[4] = vec2(0.707, 0.707);
+        dirs[5] = vec2(-0.707, -0.707);
+        dirs[6] = vec2(0.707, -0.707);
+        dirs[7] = vec2(-0.707, 0.707);
 
-            float d1 = texture2D(tDepth, uInner).r;
-            float d2 = texture2D(tDepth, uOuter).r;
-            dEdge += (abs(d1 - d0) + abs(d2 - d0) * 0.55) * w;
+        for (int i = 0; i < 8; i++) {
+          vec2 uInner = uv + dirs[i] * radius * px;
+          vec2 uOuter = uv + dirs[i] * (radius * 1.68) * px;
+          float w = i < 4 ? 1.0 : 0.65;
 
-            vec3 c1 = sampleSrgb(uInner);
-            cEdge += length(c1 - c0) * w;
-            lEdge += abs(luma(c1) - l0) * w;
-          }
+          float d1 = texture2D(tDepth, uInner).r;
+          float d2 = texture2D(tDepth, uOuter).r;
+          dEdge += (abs(d1 - d0) + abs(d2 - d0) * 0.55) * w;
+
+          vec3 c1 = sampleSrgb(uInner);
+          cEdge += length(c1 - c0) * w;
+          lEdge += abs(luma(c1) - l0) * w;
         }
 
         float raw = dEdge * 22.0 + cEdge * (colorWeight * 0.48) + lEdge * (colorWeight * 0.58);
@@ -158,7 +161,7 @@ export function createStylePostMaterial(isMobile = false): {
 
         // Check un-jittered depth first so the outer backdrop stays perfectly crisp and smooth
         float rawDepth = texture2D(tDepth, vUv).r;
-        float wobbleAmt = uStyle > 2.5 ? 1.15 : (uStyle > 1.5 ? 0.9 : 1.05);
+        float wobbleAmt = (uStyle > 2.5 ? 1.15 : (uStyle > 1.5 ? 0.9 : 1.05)) * (uMobile > 0.5 ? 0.45 : 1.0);
         vec2 wobble = (vec2(
           noise2(fragCoord * 0.038 + vec2(2.1, 0.4)),
           noise2(fragCoord * 0.038 + vec2(8.7, 3.2))
@@ -184,7 +187,7 @@ export function createStylePostMaterial(isMobile = false): {
           float edgeGhost = uMobile > 0.5
             ? 0.0
             : computeEdge(uv + vec2(0.85, -0.65) * px, px, 0.9, 0.72) * 0.28;
-          float ink = clamp(edgeMain * 0.96 + edgeGhost, 0.0, 0.96);
+          float ink = clamp(edgeMain * (uMobile > 0.5 ? 0.68 : 0.96) + edgeGhost, 0.0, 0.96);
 
           // Rotate UVs for crisp angled pencil stroke lines
           vec2 dirA = vec2(fragCoord.x * 0.8 + fragCoord.y * 0.6, -fragCoord.x * 0.6 + fragCoord.y * 0.8);
@@ -253,7 +256,8 @@ export function createStylePostMaterial(isMobile = false): {
 
           // Crisp bold architectural marker liner ink around every item
           vec3 fineliner = vec3(0.11, 0.10, 0.095);
-          outCol = mix(wash, fineliner, clamp(edge * 0.94, 0.0, 0.96));
+          float markerInk = uMobile > 0.5 ? 0.68 : 0.94;
+          outCol = mix(wash, fineliner, clamp(edge * markerInk, 0.0, 0.96));
         } else {
           // Акварель: clean, smooth hand-painted watercolour wash with gentle granulation & clear ink outlines
           float edge = computeEdge(uv, px, 1.12, 0.96);
@@ -290,7 +294,8 @@ export function createStylePostMaterial(isMobile = false): {
 
           // Clear slightly thicker sepia ink outlines so all objects remain sharp & unmistakable
           vec3 sepia = vec3(0.18, 0.155, 0.135);
-          outCol = mix(wc, sepia, clamp(edge * 0.80, 0.0, 0.9));
+          float wcInk = uMobile > 0.5 ? 0.58 : 0.80;
+          outCol = mix(wc, sepia, clamp(edge * wcInk, 0.0, 0.9));
         }
 
         gl_FragColor = vec4(clamp(mix(bgFlat, outCol, inRoom), 0.0, 1.0), 1.0);

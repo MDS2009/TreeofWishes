@@ -46,7 +46,7 @@ export class SharedGpuCache {
     const isMobile = isTouchDevice();
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl && !isMobile,
+      antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -166,6 +166,7 @@ export class SharedGpuCache {
     bgColorHex: string,
     tSec: number,
     exposure = 0.86,
+    overlayScene?: THREE.Scene,
   ): void {
     this.renderer.toneMappingExposure = exposure;
     this.postUniforms.uStyle.value = styleIndex;
@@ -179,6 +180,15 @@ export class SharedGpuCache {
       this.renderer.render(this.postScene, this.postCamera);
     } else {
       this.renderer.render(scene, camera);
+    }
+
+    // Crisp unstyled overlay pass (used for Town building/cottage labels so NPR styles never affect text!)
+    if (overlayScene) {
+      const prevAutoClear = this.renderer.autoClear;
+      this.renderer.autoClear = false;
+      this.renderer.clearDepth();
+      this.renderer.render(overlayScene, camera);
+      this.renderer.autoClear = prevAutoClear;
     }
   }
 

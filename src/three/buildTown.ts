@@ -4,7 +4,7 @@ import {
   isBuildingUnlocked,
   TOWN_BUILDINGS,
 } from '../lib/townCatalog';
-import { getOptimalSnowCount } from './roomConfig';
+import { getOptimalSnowCount, isSmallMobile, isTouchDevice } from './roomConfig';
 import type {
   TownBuildingId,
   TownBuildingMeta,
@@ -36,6 +36,7 @@ export interface BuiltTownRefs {
   root: THREE.Group;
   buildingsGroup: THREE.Group;
   cottagesGroup: THREE.Group;
+  labelsGroup: THREE.Group;
   decorGroup: THREE.Group;
   animalsGroup: THREE.Group;
   snowMesh: THREE.Points;
@@ -136,12 +137,21 @@ function makeBadgeSprite(
     map: tex,
     transparent: true,
     depthTest: false,
+    depthWrite: false,
   });
   const sprite = new THREE.Sprite(mat);
   const heightScale = widthScale * (canvas.height / canvas.width);
   sprite.scale.set(widthScale, heightScale, 1);
   sprite.renderOrder = 10;
   return sprite;
+}
+
+function getBadgeScale(kind: 'factory' | 'building' | 'cottage'): number {
+  const phone = isSmallMobile();
+  const touch = isTouchDevice();
+  if (kind === 'factory') return phone ? 7.4 : touch ? 6.3 : 5.6;
+  if (kind === 'building') return phone ? 6.8 : touch ? 5.8 : 5.1;
+  return phone ? 5.9 : touch ? 5.0 : 4.5;
 }
 
 function addFestiveString(
@@ -330,7 +340,7 @@ function buildTownBuilding(
   bulbsOut: AnimatedBulbRef[],
   spinnersOut: THREE.Object3D[],
   smokeOut: Array<{ mesh: THREE.Mesh; baseY: number; phase: number; speed: number }>,
-): THREE.Group {
+): { group: THREE.Group; label: THREE.Sprite; labelY: number; interactive: TownInteractiveTarget } {
   const g = new THREE.Group();
   const isLit = level >= 1;
 
@@ -562,31 +572,39 @@ function buildTownBuilding(
     );
   }
 
-  // Locked dim snow crate indicator if building isn't unlocked yet
-  if (!unlocked) {
-    const lockBadge = makeBadgeSprite(meta.name, 'Закрыто', '#b6c4de', 4.9);
-    lockBadge.position.set(0, 0.26 + bodyH + 1.95, 0);
-    g.add(lockBadge);
-  } else {
-    const badge = makeBadgeSprite(
-      meta.name,
-      `Ур. ${level}/3`,
-      level === 3 ? '#6be0a6' : '#ffd76a',
-      meta.id === 'factory' ? 5.3 : 4.9,
-    );
-    badge.position.set(0, 0.26 + bodyH + (meta.id === 'factory' ? 2.55 : 2.15), 0);
-    g.add(badge);
-  }
-
-  addShadows(g, true, true);
-  setInteractive(g, {
+  const interactive: TownInteractiveTarget = {
     kind: 'building',
     id: meta.id,
     label: unlocked
       ? `${meta.name} (ур. ${level}/3) — нажать для улучшения`
       : `${meta.name} — требуется: ${meta.unlockRequirement?.label ?? ''}`,
-  });
-  return g;
+  };
+
+  // Build crisp unstyled label sprite separately (placed into labelsGroup overlay)
+  let label: THREE.Sprite;
+  let labelY: number;
+  if (!unlocked) {
+    label = makeBadgeSprite(
+      meta.name,
+      'Закрыто',
+      '#b6c4de',
+      getBadgeScale(meta.id === 'factory' ? 'factory' : 'building'),
+    );
+    labelY = 0.26 + bodyH + 2.05;
+  } else {
+    label = makeBadgeSprite(
+      meta.name,
+      `Ур. ${level}/3`,
+      level === 3 ? '#6be0a6' : '#ffd76a',
+      getBadgeScale(meta.id === 'factory' ? 'factory' : 'building'),
+    );
+    labelY = 0.26 + bodyH + (meta.id === 'factory' ? 2.7 : 2.25);
+  }
+  label.userData.interactive = interactive;
+
+  addShadows(g, true, true);
+  setInteractive(g, interactive);
+  return { group: g, label, labelY, interactive };
 }
 
 function buildPersonalCottage(
@@ -594,7 +612,7 @@ function buildPersonalCottage(
   isMine: boolean,
   bulbsOut: AnimatedBulbRef[],
   smokeOut: Array<{ mesh: THREE.Mesh; baseY: number; phase: number; speed: number }>,
-): THREE.Group {
+): { group: THREE.Group; label: THREE.Sprite; labelY: number; interactive: TownInteractiveTarget } {
   const g = new THREE.Group();
   const lv = profile.cottageLv;
   const wallMat = new THREE.MeshStandardMaterial({ color: profile.cottageWallColor, roughness: 0.85 });
@@ -670,24 +688,26 @@ function buildPersonalCottage(
     );
   }
 
-  const label = makeBadgeSprite(
-    profile.displayName,
-    isMine ? `Ваш дом · Ур. ${lv}/3` : `Дом · Ур. ${lv}/3`,
-    isMine ? '#ffd76a' : '#9ad1f5',
-    4.3,
-  );
-  label.position.set(0, 0.12 + h + 1.72, 0);
-  g.add(label);
-
-  addShadows(g, true, true);
-  setInteractive(g, {
+  const interactive: TownInteractiveTarget = {
     kind: 'cottage',
     id: profile.uid,
     label: isMine
       ? `Ваш домик (ур. ${lv}/3) — улучшить и перекрасить`
       : `Домик участника ${profile.displayName} (ур. ${lv}/3)`,
-  });
-  return g;
+  };
+
+  const label = makeBadgeSprite(
+    profile.displayName,
+    isMine ? `Ваш дом · Ур. ${lv}/3` : `Дом · Ур. ${lv}/3`,
+    isMine ? '#ffd76a' : '#9ad1f5',
+    getBadgeScale('cottage'),
+  );
+  label.userData.interactive = interactive;
+  const labelY = 0.12 + h + 1.85;
+
+  addShadows(g, true, true);
+  setInteractive(g, interactive);
+  return { group: g, label, labelY, interactive };
 }
 
 export function buildTownEnvironment(): BuiltTownRefs {
@@ -802,6 +822,7 @@ export function buildTownEnvironment(): BuiltTownRefs {
 
   const buildingsGroup = new THREE.Group();
   const cottagesGroup = new THREE.Group();
+  const labelsGroup = new THREE.Group();
   const decorGroup = new THREE.Group();
   const animalsGroup = new THREE.Group();
   root.add(buildingsGroup, cottagesGroup, decorGroup, animalsGroup);
@@ -810,6 +831,7 @@ export function buildTownEnvironment(): BuiltTownRefs {
     root,
     buildingsGroup,
     cottagesGroup,
+    labelsGroup,
     decorGroup,
     animalsGroup,
     snowMesh,
@@ -841,6 +863,7 @@ export function populateTown(
 ): void {
   disposeChildren(refs.buildingsGroup);
   disposeChildren(refs.cottagesGroup);
+  disposeChildren(refs.labelsGroup);
   disposeChildren(refs.decorGroup);
   disposeChildren(refs.animalsGroup);
   refs.garlandBulbs = [];
@@ -853,7 +876,7 @@ export function populateTown(
   TOWN_BUILDINGS.forEach((meta, idx) => {
     const lv = getBuildingLevel(state, meta.id);
     const unlocked = isBuildingUnlocked(state, meta.id);
-    const bGroup = buildTownBuilding(
+    const built = buildTownBuilding(
       meta,
       lv,
       unlocked,
@@ -861,9 +884,12 @@ export function populateTown(
       refs.spinners,
       refs.smokePuffs,
     );
-    bGroup.position.set(meta.position[0], 0, meta.position[1]);
-    bGroup.rotation.y = meta.rotationY;
-    refs.buildingsGroup.add(bGroup);
+    built.group.position.set(meta.position[0], 0, meta.position[1]);
+    built.group.rotation.y = meta.rotationY;
+    refs.buildingsGroup.add(built.group);
+
+    built.label.position.set(meta.position[0], built.labelY, meta.position[1]);
+    refs.labelsGroup.add(built.label);
 
     // Spawn animated animal villager near the building once restored (Lv >= 1)
     if (lv >= 1) {
@@ -895,15 +921,18 @@ export function populateTown(
   ];
   sortedProfiles.slice(0, cottageSlots.length).forEach((prof, idx) => {
     const slot = cottageSlots[idx];
-    const house = buildPersonalCottage(
+    const built = buildPersonalCottage(
       prof,
       prof.uid === currentUid,
       refs.garlandBulbs,
       refs.smokePuffs,
     );
-    house.position.set(slot[0], 0, slot[1]);
-    house.rotation.y = slot[2];
-    refs.cottagesGroup.add(house);
+    built.group.position.set(slot[0], 0, slot[1]);
+    built.group.rotation.y = slot[2];
+    refs.cottagesGroup.add(built.group);
+
+    built.label.position.set(slot[0], built.labelY, slot[1]);
+    refs.labelsGroup.add(built.label);
   });
 
   // 3. Central Square & 6 unlockable shared decorations

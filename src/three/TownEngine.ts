@@ -34,6 +34,8 @@ export class TownEngine {
   private gpu: SharedGpuCache;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
+  private labelScene: THREE.Scene;
+  private labelPivot: THREE.Group;
   private camera: THREE.OrthographicCamera;
   private pivot: THREE.Group;
   private refs: BuiltTownRefs;
@@ -112,6 +114,12 @@ export class TownEngine {
     this.scene.add(this.pivot);
     this.refs = buildTownEnvironment();
     this.pivot.add(this.refs.root);
+
+    // Separate overlay scene rendered AFTER NPR shaders so town labels stay razor-sharp & unstyled
+    this.labelScene = new THREE.Scene();
+    this.labelPivot = new THREE.Group();
+    this.labelPivot.add(this.refs.labelsGroup);
+    this.labelScene.add(this.labelPivot);
 
     this.applyLighting(getAutoTimeOfDay());
     this.setActive(true);
@@ -277,7 +285,7 @@ export class TownEngine {
     this._ndc.y = -((event.clientY - rect.top) / Math.max(rect.height, 1)) * 2 + 1;
     this._raycaster.setFromCamera(this._ndc, this.camera);
     const hits = this._raycaster.intersectObjects(
-      [this.refs.buildingsGroup, this.refs.cottagesGroup],
+      [this.refs.labelsGroup, this.refs.buildingsGroup, this.refs.cottagesGroup],
       true,
     );
     for (const hit of hits) {
@@ -420,6 +428,7 @@ export class TownEngine {
       }
     }
     this.pivot.rotation.y = this.rotationY;
+    this.labelPivot.rotation.y = this.rotationY;
 
     if (Math.abs(this.zoom - this.targetZoom) > 0.001) {
       this.zoom = THREE.MathUtils.damp(this.zoom, this.targetZoom, 10, dt);
@@ -511,7 +520,15 @@ export class TownEngine {
       }
     }
 
-    this.gpu.render(this.scene, this.camera, this.styleIndex, this.bgColorHex, tSec, 0.92);
+    this.gpu.render(
+      this.scene,
+      this.camera,
+      this.styleIndex,
+      this.bgColorHex,
+      tSec,
+      0.92,
+      this.labelScene,
+    );
 
     if (this.gpu.isSoftwareGl) this.afterDraw(() => this.tick(performance.now()));
     else this.frameId = requestAnimationFrame(this.tick);
@@ -527,18 +544,22 @@ export class TownEngine {
     this.sparks.forEach((s) => this.scene.remove(s.mesh));
     this.sparks = [];
 
-    this.scene.traverse((c) => {
-      const m = c as THREE.Mesh;
-      if (m.geometry && m.geometry !== this.gpu.sparkGeo) m.geometry.dispose();
-      const mat = m.material as (THREE.Material & { map?: THREE.Texture | null }) | THREE.Material[] | undefined;
-      if (Array.isArray(mat)) {
-        mat.forEach((x) => {
-          if (!this.gpu.sparkMaterials.includes(x as THREE.MeshBasicMaterial)) x.dispose();
-        });
-      } else if (mat && !this.gpu.sparkMaterials.includes(mat as THREE.MeshBasicMaterial)) {
-        if (mat.map) mat.map.dispose();
-        mat.dispose();
-      }
-    });
+    const disposeGroup = (grp: THREE.Object3D) => {
+      grp.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (m.geometry && m.geometry !== this.gpu.sparkGeo) m.geometry.dispose();
+        const mat = m.material as (THREE.Material & { map?: THREE.Texture | null }) | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) {
+          mat.forEach((x) => {
+            if (!this.gpu.sparkMaterials.includes(x as THREE.MeshBasicMaterial)) x.dispose();
+          });
+        } else if (mat && !this.gpu.sparkMaterials.includes(mat as THREE.MeshBasicMaterial)) {
+          if (mat.map) mat.map.dispose();
+          mat.dispose();
+        }
+      });
+    };
+    disposeGroup(this.scene);
+    disposeGroup(this.labelScene);
   }
 }

@@ -115,8 +115,7 @@ export function isSmallMobile(): boolean {
 export function getOptimalPixelRatio(isSoftwareGl: boolean): number {
   if (isSoftwareGl) return 1;
   const dpr = window.devicePixelRatio || 1;
-  if (isSmallMobile()) return Math.min(dpr, 1.25);
-  return isTouchDevice() ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
+  return isTouchDevice() ? Math.min(dpr, 1.75) : Math.min(dpr, 2);
 }
 
 export function getOptimalShadowMapSize(): number {
@@ -125,8 +124,7 @@ export function getOptimalShadowMapSize(): number {
 }
 
 export function getOptimalPostScale(): number {
-  if (isSmallMobile()) return 0.72;
-  return isTouchDevice() ? 0.8 : 1.0;
+  return 1.0;
 }
 
 export function getOptimalSnowCount(desktopCount: number): number {
