@@ -139,4 +139,5 @@ export type ActiveModal =
   | { type: 'town_shop'; initialTab?: 'buildings' | 'decor' | 'cottage' | 'character' | 'ornaments' | 'gifts' }
   | { type: 'town_building'; buildingId: string }
   | { type: 'town_cottage'; ownerUid?: string }
-  | { type: 'town_games'; initialGame?: 'menu' | 'catch' | 'memory' };
+  | { type: 'town_games'; initialGame?: 'menu' | 'catch' | 'memory' }
+  | { type: 'admin_panel' };

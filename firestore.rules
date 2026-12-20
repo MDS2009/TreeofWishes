@@ -11,6 +11,12 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email_verified == true;
     }
 
+    function isAdmin() {
+      return isSignedIn()
+        && 'email' in request.auth.token
+        && request.auth.token.email == 'mart73413@gmail.com';
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -198,7 +204,7 @@ service cloud.firestore {
 
     match /families/{familyId} {
       allow get: if isSignedIn() && isValidFamilyCode(familyId);
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isSignedIn()
         && isValidFamilyCode(familyId)
         && isValidFamily(incoming())
@@ -206,25 +212,26 @@ service cloud.firestore {
         && incoming().createdByUid == request.auth.uid
         && incoming().createdAt == request.time
         && existsAfter(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid));
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidFamilyCode(familyId);
 
       match /members/{memberId} {
         allow get: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(memberId)
-          && (memberId == request.auth.uid || isMember(familyId));
-        allow list: if false;
+          && (memberId == request.auth.uid || isMember(familyId) || isAdmin());
+        allow list: if isAdmin() && isValidFamilyCode(familyId);
         allow create: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(memberId)
-          && memberId == request.auth.uid
+          && (memberId == request.auth.uid || isAdmin())
           && isValidMember(incoming(), memberId)
           && incoming().joinedAt == request.time
           && existsAfter(/databases/$(database)/documents/families/$(familyId));
         allow update: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(memberId)
-          && memberId == request.auth.uid
+          && (memberId == request.auth.uid || isAdmin())
           && isValidMember(incoming(), memberId)
           && incoming().uid == existing().uid
           && incoming().joinedAt == existing().joinedAt
@@ -232,22 +239,26 @@ service cloud.firestore {
         allow delete: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(memberId)
-          && memberId == request.auth.uid;
+          && (memberId == request.auth.uid || isAdmin());
       }
 
       match /wishes/{wishId} {
-        allow get: if isSignedIn() && isValidFamilyCode(familyId) && isValidId(wishId) && isMember(familyId);
-        allow list: if isSignedIn() && isValidFamilyCode(familyId) && isMember(familyId);
+        allow get: if isSignedIn() && isValidFamilyCode(familyId) && isValidId(wishId) && (isMember(familyId) || isAdmin());
+        allow list: if isSignedIn() && isValidFamilyCode(familyId) && (isMember(familyId) || isAdmin());
 
         allow create: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(wishId)
           && isValidWish(incoming())
-          && incoming().ownerUid == request.auth.uid
-          && incoming().isClaimed == false
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && isMember(familyId);
+          && (
+            (
+              incoming().ownerUid == request.auth.uid
+              && incoming().isClaimed == false
+              && isMember(familyId)
+            ) || isAdmin()
+          );
 
         allow update: if isSignedIn()
           && isValidFamilyCode(familyId)
@@ -256,94 +267,125 @@ service cloud.firestore {
           && incoming().ownerUid == existing().ownerUid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && isMember(familyId)
           && (
-            // Action: Owner edits their wish text or ornament color
+            // Action: Verified admin override
             (
-              existing().ownerUid == request.auth.uid
-              && incoming().isClaimed == existing().isClaimed
-              && incoming().diff(existing()).affectedKeys().hasOnly(['body', 'ownerName', 'colorIndex', 'updatedAt'])
-            ) ||
-            // Action: Another member claims this wish atomically with claims/{wishId}
-            (
-              existing().ownerUid != request.auth.uid
-              && existing().isClaimed == false
-              && incoming().isClaimed == true
-              && incoming().diff(existing()).affectedKeys().hasOnly(['isClaimed', 'updatedAt'])
-              && existsAfter(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId))
-              && getAfter(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId)).data.takerUid == request.auth.uid
-            ) ||
-            // Action: Taker releases their claim atomically with deleting claims/{wishId}
-            (
-              existing().ownerUid != request.auth.uid
-              && existing().isClaimed == true
-              && incoming().isClaimed == false
-              && incoming().diff(existing()).affectedKeys().hasOnly(['isClaimed', 'updatedAt'])
-              && get(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId)).data.takerUid == request.auth.uid
-              && !existsAfter(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId))
+              isAdmin()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'body', 'isClaimed', 'colorIndex', 'updatedAt'])
+            ) || (
+              isMember(familyId) && (
+                // Action: Owner edits their wish text or ornament color
+                (
+                  existing().ownerUid == request.auth.uid
+                  && incoming().isClaimed == existing().isClaimed
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['body', 'ownerName', 'colorIndex', 'updatedAt'])
+                ) ||
+                // Action: Another member claims this wish atomically with claims/{wishId}
+                (
+                  existing().ownerUid != request.auth.uid
+                  && existing().isClaimed == false
+                  && incoming().isClaimed == true
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['isClaimed', 'updatedAt'])
+                  && existsAfter(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId))
+                  && getAfter(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId)).data.takerUid == request.auth.uid
+                ) ||
+                // Action: Taker releases their claim atomically with deleting claims/{wishId}
+                (
+                  existing().ownerUid != request.auth.uid
+                  && existing().isClaimed == true
+                  && incoming().isClaimed == false
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['isClaimed', 'updatedAt'])
+                  && get(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId)).data.takerUid == request.auth.uid
+                  && !existsAfter(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId))
+                )
+              )
             )
           );
 
         allow delete: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(wishId)
-          && isMember(familyId)
-          && existing().ownerUid == request.auth.uid
-          && !existsAfter(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId));
+          && (
+            isAdmin() || (
+              isMember(familyId)
+              && existing().ownerUid == request.auth.uid
+              && !existsAfter(/databases/$(database)/documents/families/$(familyId)/claims/$(wishId))
+            )
+          );
       }
 
       match /claims/{wishId} {
-        // Owner CANNOT read who claimed their wish before 2027-01-01 00:00 MSK
+        // Owner CANNOT read who claimed their wish before 2027-01-01 00:00 MSK (verified admin may audit)
         allow get: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(wishId)
-          && isMember(familyId)
-          && (existing().wishOwnerUid != request.auth.uid || isRevealed());
+          && (
+            isAdmin() || (
+              isMember(familyId)
+              && (existing().wishOwnerUid != request.auth.uid || isRevealed())
+            )
+          );
 
         allow list: if isSignedIn()
           && isValidFamilyCode(familyId)
-          && isMember(familyId)
-          && (resource.data.wishOwnerUid != request.auth.uid || isRevealed());
+          && (
+            isAdmin() || (
+              isMember(familyId)
+              && (resource.data.wishOwnerUid != request.auth.uid || isRevealed())
+            )
+          );
 
         allow create: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(wishId)
           && isValidClaim(incoming(), wishId)
-          && incoming().takerUid == request.auth.uid
-          && incoming().wishOwnerUid != request.auth.uid
           && incoming().claimedAt == request.time
-          && isMember(familyId)
-          && exists(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId))
-          && get(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId)).data.ownerUid == incoming().wishOwnerUid
-          && get(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId)).data.isClaimed == false
-          && getAfter(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId)).data.isClaimed == true;
+          && (
+            isAdmin() || (
+              incoming().takerUid == request.auth.uid
+              && incoming().wishOwnerUid != request.auth.uid
+              && isMember(familyId)
+              && exists(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId))
+              && get(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId)).data.ownerUid == incoming().wishOwnerUid
+              && get(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId)).data.isClaimed == false
+              && getAfter(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId)).data.isClaimed == true
+            )
+          );
 
-        allow update: if false;
+        allow update: if isAdmin()
+          && isValidFamilyCode(familyId)
+          && isValidId(wishId)
+          && isValidClaim(incoming(), wishId)
+          && incoming().wishId == existing().wishId
+          && incoming().claimedAt == existing().claimedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['wishOwnerUid', 'takerUid', 'takerName']);
 
         allow delete: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(wishId)
-          && isMember(familyId)
           && (
-            (
-              existing().takerUid == request.auth.uid
-              && getAfter(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId)).data.isClaimed == false
-            ) || (
-              existing().wishOwnerUid == request.auth.uid
-              && !existsAfter(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId))
+            isAdmin() || (
+              isMember(familyId) && (
+                (
+                  existing().takerUid == request.auth.uid
+                  && getAfter(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId)).data.isClaimed == false
+                ) || (
+                  existing().wishOwnerUid == request.auth.uid
+                  && !existsAfter(/databases/$(database)/documents/families/$(familyId)/wishes/$(wishId))
+                )
+              )
             )
           );
       }
 
       match /santaPlayers/{playerId} {
-        allow get: if isSignedIn() && isValidFamilyCode(familyId) && isValidId(playerId) && isMember(familyId);
-        allow list: if isSignedIn() && isValidFamilyCode(familyId) && isMember(familyId);
+        allow get: if isSignedIn() && isValidFamilyCode(familyId) && isValidId(playerId) && (isMember(familyId) || isAdmin());
+        allow list: if isSignedIn() && isValidFamilyCode(familyId) && (isMember(familyId) || isAdmin());
 
         allow create: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(playerId)
-          && playerId == request.auth.uid
-          && isMember(familyId)
+          && ((playerId == request.auth.uid && isMember(familyId)) || isAdmin())
           && isValidSantaPlayer(incoming(), playerId)
           && incoming().joinedAt == request.time
           && incoming().updatedAt == request.time;
@@ -351,8 +393,7 @@ service cloud.firestore {
         allow update: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(playerId)
-          && playerId == request.auth.uid
-          && isMember(familyId)
+          && ((playerId == request.auth.uid && isMember(familyId)) || isAdmin())
           && isValidSantaPlayer(incoming(), playerId)
           && incoming().uid == existing().uid
           && incoming().joinedAt == existing().joinedAt
@@ -362,18 +403,17 @@ service cloud.firestore {
         allow delete: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(playerId)
-          && playerId == request.auth.uid
-          && isMember(familyId);
+          && ((playerId == request.auth.uid && isMember(familyId)) || isAdmin());
       }
 
       match /santaState/{stateId} {
-        allow get: if isSignedIn() && isValidFamilyCode(familyId) && stateId == 'current' && isMember(familyId);
+        allow get: if isSignedIn() && isValidFamilyCode(familyId) && stateId == 'current' && (isMember(familyId) || isAdmin());
         allow list: if false;
 
         allow create: if isSignedIn()
           && isValidFamilyCode(familyId)
           && stateId == 'current'
-          && isMember(familyId)
+          && (isMember(familyId) || isAdmin())
           && isValidSantaState(incoming())
           && incoming().startedByUid == request.auth.uid
           && incoming().updatedAt == request.time;
@@ -381,55 +421,56 @@ service cloud.firestore {
         allow update: if isSignedIn()
           && isValidFamilyCode(familyId)
           && stateId == 'current'
-          && isMember(familyId)
+          && (isMember(familyId) || isAdmin())
           && isValidSantaState(incoming())
           && incoming().startedByUid == request.auth.uid
           && incoming().updatedAt == request.time
-          && incoming().roundNumber >= existing().roundNumber
+          && (incoming().roundNumber >= existing().roundNumber || isAdmin())
           && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'roundNumber', 'allowDuplicatesAndSelf', 'startedByUid', 'startedByName', 'updatedAt']);
 
-        allow delete: if false;
+        allow delete: if isAdmin() && isValidFamilyCode(familyId) && stateId == 'current';
       }
 
       match /santaAssignments/{takerUid} {
-        // Strictly private: each participant can only read their own drawn card
+        // Strictly private: each participant can only read their own drawn card (verified admin may audit/reset)
         allow get: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(takerUid)
-          && isMember(familyId)
-          && takerUid == request.auth.uid;
+          && ((isMember(familyId) && takerUid == request.auth.uid) || isAdmin());
 
         allow list: if isSignedIn()
           && isValidFamilyCode(familyId)
-          && isMember(familyId)
-          && resource.data.takerUid == request.auth.uid;
+          && ((isMember(familyId) && resource.data.takerUid == request.auth.uid) || isAdmin());
 
         allow create, update: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(takerUid)
-          && isMember(familyId)
           && isValidSantaAssignment(incoming(), takerUid)
           && incoming().assignedAt == request.time
-          && exists(/databases/$(database)/documents/families/$(familyId)/santaPlayers/$(takerUid))
-          && exists(/databases/$(database)/documents/families/$(familyId)/santaPlayers/$(incoming().targetUid))
-          && getAfter(/databases/$(database)/documents/families/$(familyId)/santaState/current).data.roundNumber == incoming().roundNumber
-          && getAfter(/databases/$(database)/documents/families/$(familyId)/santaState/current).data.updatedAt == request.time;
+          && (
+            isAdmin() || (
+              isMember(familyId)
+              && exists(/databases/$(database)/documents/families/$(familyId)/santaPlayers/$(takerUid))
+              && exists(/databases/$(database)/documents/families/$(familyId)/santaPlayers/$(incoming().targetUid))
+              && getAfter(/databases/$(database)/documents/families/$(familyId)/santaState/current).data.roundNumber == incoming().roundNumber
+              && getAfter(/databases/$(database)/documents/families/$(familyId)/santaState/current).data.updatedAt == request.time
+            )
+          );
 
         allow delete: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(takerUid)
-          && isMember(familyId)
-          && takerUid == request.auth.uid;
+          && ((isMember(familyId) && takerUid == request.auth.uid) || isAdmin());
       }
 
       match /townState/{stateId} {
-        allow get: if isSignedIn() && isValidFamilyCode(familyId) && stateId == 'current' && isMember(familyId);
+        allow get: if isSignedIn() && isValidFamilyCode(familyId) && stateId == 'current' && (isMember(familyId) || isAdmin());
         allow list: if false;
 
         allow create: if isSignedIn()
           && isValidFamilyCode(familyId)
           && stateId == 'current'
-          && isMember(familyId)
+          && (isMember(familyId) || isAdmin())
           && isValidTownState(incoming())
           && incoming().updatedByUid == request.auth.uid
           && incoming().updatedAt == request.time;
@@ -437,43 +478,45 @@ service cloud.firestore {
         allow update: if isSignedIn()
           && isValidFamilyCode(familyId)
           && stateId == 'current'
-          && isMember(familyId)
           && isValidTownState(incoming())
           && incoming().updatedByUid == request.auth.uid
           && incoming().updatedAt == request.time
-          && incoming().factoryLv >= existing().factoryLv
-          && incoming().bakeryLv >= existing().bakeryLv
-          && incoming().postLv >= existing().postLv
-          && incoming().workshopLv >= existing().workshopLv
-          && incoming().observatoryLv >= existing().observatoryLv
-          && incoming().stableLv >= existing().stableLv
-          && incoming().totalContributed >= existing().totalContributed
+          && (
+            isAdmin() || (
+              isMember(familyId)
+              && incoming().factoryLv >= existing().factoryLv
+              && incoming().bakeryLv >= existing().bakeryLv
+              && incoming().postLv >= existing().postLv
+              && incoming().workshopLv >= existing().workshopLv
+              && incoming().observatoryLv >= existing().observatoryLv
+              && incoming().stableLv >= existing().stableLv
+              && incoming().totalContributed >= existing().totalContributed
+            )
+          )
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'factoryLv', 'bakeryLv', 'postLv', 'workshopLv', 'observatoryLv', 'stableLv',
             'decorRink', 'decorArch', 'decorSnowmen', 'decorLanterns', 'decorTrain', 'decorFireworks',
             'totalContributed', 'updatedByUid', 'updatedByName', 'updatedAt'
           ]);
 
-        allow delete: if false;
+        allow delete: if isAdmin() && isValidFamilyCode(familyId) && stateId == 'current';
       }
 
       match /townProfiles/{profileId} {
-        allow get: if isSignedIn() && isValidFamilyCode(familyId) && isValidId(profileId) && isMember(familyId);
-        allow list: if isSignedIn() && isValidFamilyCode(familyId) && isMember(familyId);
+        allow get: if isSignedIn() && isValidFamilyCode(familyId) && isValidId(profileId) && (isMember(familyId) || isAdmin());
+        allow list: if isSignedIn() && isValidFamilyCode(familyId) && (isMember(familyId) || isAdmin());
 
         allow create: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(profileId)
-          && profileId == request.auth.uid
-          && isMember(familyId)
+          && ((profileId == request.auth.uid && isMember(familyId)) || isAdmin())
           && isValidTownProfile(incoming(), profileId)
           && incoming().updatedAt == request.time;
 
         allow update: if isSignedIn()
           && isValidFamilyCode(familyId)
           && isValidId(profileId)
-          && profileId == request.auth.uid
-          && isMember(familyId)
+          && ((profileId == request.auth.uid && isMember(familyId)) || isAdmin())
           && isValidTownProfile(incoming(), profileId)
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time
@@ -487,7 +530,7 @@ service cloud.firestore {
             'updatedAt'
           ]);
 
-        allow delete: if false;
+        allow delete: if isAdmin() && isValidFamilyCode(familyId) && isValidId(profileId);
       }
     }
   }

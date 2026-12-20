@@ -1,12 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { BookOpen, Building2, Gift, TreePine } from 'lucide-react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import { BookOpen, Building2, Gift, ShieldCheck, TreePine } from 'lucide-react';
+import { AdminModal } from './components/AdminModal';
 import { BottomDock } from './components/BottomDock';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RoomModals } from './components/RoomModals';
 import { TownModals } from './components/TownModals';
+import { attachAdminConsole, detachAdminConsole } from './lib/adminService';
 import { festiveAudio } from './lib/audio';
-import { auth, formatReadableError, googleProvider, testFirestoreConnection } from './lib/firebase';
+import {
+  auth,
+  formatReadableError,
+  googleProvider,
+  isAdminUser,
+  testFirestoreConnection,
+} from './lib/firebase';
 import {
   joinOrUpdateSantaSeat,
   leaveSantaSeat,
@@ -220,11 +237,14 @@ function WishTreeApp() {
     }
   }, [revealed, showToast]);
 
+  const [emailVerified, setEmailVerified] = useState(false);
+
   // Firestore startup check + Auth listener
   useEffect(() => {
     testFirestoreConnection();
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
+      setEmailVerified(Boolean(nextUser?.emailVerified));
       setAuthReady(true);
       if (nextUser) {
         const saved = loadSavedFamily(nextUser.uid);
@@ -241,11 +261,14 @@ function WishTreeApp() {
     return () => unsub();
   }, []);
 
-  // Live Firestore subscriptions for active family
+  const isEmailVerified = emailVerified;
+  const isAdmin = isAdminUser(user) || (emailVerified && isAdminUser(auth.currentUser));
+
+  // Live Firestore subscriptions for active family (require verified email)
   const activeFamilyId = session?.familyId ?? null;
   const activeUid = session?.uid ?? null;
   useEffect(() => {
-    if (!authReady || !activeFamilyId || !activeUid) {
+    if (!authReady || !isEmailVerified || !activeFamilyId || !activeUid) {
       setWishesRaw([]);
       setClaimsMap({});
       setSantaPlayers([]);
@@ -325,7 +348,7 @@ function WishTreeApp() {
       unsubTownState();
       unsubTownProfiles();
     };
-  }, [authReady, activeFamilyId, activeUid, revealed, showToast]);
+  }, [authReady, isEmailVerified, activeFamilyId, activeUid, revealed, showToast]);
 
   const enrichedWishes = useMemo<EnrichedWish[]>(() => {
     return wishesRaw.map((w) => {
@@ -569,9 +592,70 @@ function WishTreeApp() {
     };
   }, [activeTab, handleRoomInteract]);
 
-  // Global keyboard shortcut, audio & shared GPU cleanup on full app unmount
+  const triggerAdminFx = useCallback((kind: 'fireworks' | 'santa' | 'sleigh' | 'blizzard') => {
+    if (kind === 'fireworks') {
+      wishEngineRef.current?.triggerFireworks();
+      santaEngineRef.current?.triggerFireworks();
+      townEngineRef.current?.triggerFireworks();
+    } else if (kind === 'santa') {
+      wishEngineRef.current?.triggerSantaPeek();
+    } else if (kind === 'sleigh') {
+      wishEngineRef.current?.triggerSleighFlyby();
+    } else if (kind === 'blizzard') {
+      wishEngineRef.current?.triggerBlizzard();
+      santaEngineRef.current?.triggerBlizzard();
+      townEngineRef.current?.triggerBlizzard();
+    }
+  }, []);
+
+  const handleAdminSwitchFamily = useCallback(
+    (code: string) => {
+      if (!user || !isAdminUser(user)) return;
+      const clean = code.trim().toUpperCase();
+      if (!clean) return;
+      const nextSession: FamilySession = {
+        familyId: clean,
+        displayName: sessionRef.current?.displayName || user.displayName?.split(' ')[0] || 'Админ',
+        uid: user.uid,
+      };
+      saveFamily(nextSession, user.uid);
+      setSession(nextSession);
+    },
+    [user],
+  );
+
+  // Attach F12 browser console API (window.wishAdmin) ONLY for verified admin mart73413@gmail.com
+  useEffect(() => {
+    if (!isAdmin) {
+      detachAdminConsole();
+      return;
+    }
+    attachAdminConsole({
+      getFamilyId: () => sessionRef.current?.familyId ?? null,
+      getWishes: () => enrichedWishesRef.current,
+      getTownState: () => townStateRef.current,
+      getTownProfiles: () => townProfilesRef.current,
+      getSantaPlayers: () => santaPlayersRef.current,
+      openPanel: () => setModal({ type: 'admin_panel' }),
+      triggerFx: triggerAdminFx,
+      switchFamily: handleAdminSwitchFamily,
+    });
+    return () => {
+      detachAdminConsole();
+    };
+  }, [isAdmin, triggerAdminFx, handleAdminSwitchFamily]);
+
+  // Global keyboard shortcuts, audio & shared GPU cleanup on full app unmount
+  const isAdminRef = useRef(isAdmin);
+  isAdminRef.current = isAdmin;
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isAdminRef.current && (e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'A' || e.key === 'a' || e.key === 'Ф' || e.key === 'ф')) {
+        e.preventDefault();
+        setModal((prev) => (prev.type === 'admin_panel' ? { type: 'none' } : { type: 'admin_panel' }));
+        return;
+      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'h' || e.key === 'H' || e.key === 'р' || e.key === 'Р') {
         setDockCollapsed((prev) => !prev);
@@ -580,6 +664,7 @@ function WishTreeApp() {
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      detachAdminConsole();
       wishEngineRef.current?.dispose();
       wishEngineRef.current = null;
       santaEngineRef.current?.dispose();
@@ -665,6 +750,82 @@ function WishTreeApp() {
     setError(null);
     try {
       await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setError(formatReadableError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleEmailSignIn = async (email: string, password: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (err) {
+      setError(formatReadableError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleEmailSignUp = async (email: string, password: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      await sendEmailVerification(cred.user).catch(() => {});
+      showToast('Аккаунт создан! Подтвердите почту по ссылке из письма.');
+    } catch (err) {
+      setError(formatReadableError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePasswordReset = async (email: string): Promise<boolean> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await sendPasswordResetEmail(auth, email);
+      return true;
+    } catch (err) {
+      setError(formatReadableError(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!auth.currentUser) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await sendEmailVerification(auth.currentUser);
+      showToast('Письмо с подтверждением отправлено повторно.');
+    } catch (err) {
+      setError(formatReadableError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCheckVerification = async () => {
+    if (!auth.currentUser) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
+      const refreshed = auth.currentUser;
+      setUser(refreshed);
+      setEmailVerified(Boolean(refreshed?.emailVerified));
+      if (refreshed?.emailVerified) {
+        showToast('Почта подтверждена! Теперь введите код семьи.');
+      } else {
+        setError('Почта пока не подтверждена. Откройте письмо (или папку «Спам») и перейдите по ссылке.');
+      }
     } catch (err) {
       setError(formatReadableError(err));
     } finally {
@@ -1160,6 +1321,17 @@ function WishTreeApp() {
             <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
             Город
           </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setModal({ type: 'admin_panel' })}
+              title="Панель администратора (Ctrl+Shift+A)"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#ffd76a]/45 bg-[#3b2e19]/90 px-2.5 py-1 text-[11px] font-extrabold text-[#ffe699] transition-colors hover:bg-[#4f3d20] whitespace-nowrap shrink-0 sm:text-xs"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Админ</span>
+            </button>
+          )}
         </div>
 
         {/* Compact clickable storyline chip on the Town tab */}
@@ -1286,6 +1458,7 @@ function WishTreeApp() {
           setModal({ type: 'none' });
         }}
         user={user}
+        emailVerified={isEmailVerified}
         session={session}
         wishes={enrichedWishes}
         revealed={revealed}
@@ -1293,6 +1466,11 @@ function WishTreeApp() {
         error={error}
         onClearError={() => setError(null)}
         onGoogleSignIn={handleGoogleSignIn}
+        onEmailSignIn={handleEmailSignIn}
+        onEmailSignUp={handleEmailSignUp}
+        onPasswordReset={handlePasswordReset}
+        onResendVerification={handleResendVerification}
+        onCheckVerification={handleCheckVerification}
         onJoinFamily={handleJoinFamily}
         onSubmitWish={handleSubmitWish}
         onDeleteWish={handleDeleteWish}
@@ -1336,6 +1514,22 @@ function WishTreeApp() {
         onBuyOrEquipCosmetic={handleBuyOrEquipCosmetic}
         onGrantMiniGameReward={handleGrantMiniGameReward}
       />
+
+      {/* Admin Control Panel (strictly gated to verified mart73413@gmail.com) */}
+      {isAdmin && (
+        <AdminModal
+          open={modal.type === 'admin_panel'}
+          onClose={() => setModal({ type: 'none' })}
+          familyId={session?.familyId ?? null}
+          wishes={wishesRaw}
+          townState={townState}
+          townProfiles={townProfiles}
+          santaPlayers={santaPlayers}
+          onSwitchFamily={handleAdminSwitchFamily}
+          onTriggerFx={triggerAdminFx}
+          onToast={showToast}
+        />
+      )}
     </div>
   );
 }

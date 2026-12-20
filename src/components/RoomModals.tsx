@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { User } from 'firebase/auth';
-import { Gift, LogOut, Shuffle, Sofa, Sparkles, Trash2, X } from 'lucide-react';
+import { Gift, LogOut, MailCheck, RefreshCw, Shuffle, Sofa, Sparkles, Trash2, X } from 'lucide-react';
 import {
   MAX_DISPLAY_NAME_LENGTH,
   MAX_FAMILY_CODE_LENGTH,
@@ -22,6 +22,7 @@ interface RoomModalsProps {
   modal: ActiveModal;
   onClose: () => void;
   user: User | null;
+  emailVerified: boolean;
   session: FamilySession | null;
   wishes: EnrichedWish[];
   revealed: boolean;
@@ -29,6 +30,11 @@ interface RoomModalsProps {
   error: string | null;
   onClearError: () => void;
   onGoogleSignIn: () => void;
+  onEmailSignIn: (email: string, password: string) => void;
+  onEmailSignUp: (email: string, password: string) => void;
+  onPasswordReset: (email: string) => Promise<boolean>;
+  onResendVerification: () => void;
+  onCheckVerification: () => void;
   onJoinFamily: (code: string, displayName: string) => void;
   onSubmitWish: (body: string, colorIndex: number, editingWishId?: string) => void;
   onDeleteWish: (wish: EnrichedWish) => void;
@@ -60,6 +66,7 @@ export function RoomModals({
   modal,
   onClose,
   user,
+  emailVerified,
   session,
   wishes,
   revealed,
@@ -67,6 +74,11 @@ export function RoomModals({
   error,
   onClearError,
   onGoogleSignIn,
+  onEmailSignIn,
+  onEmailSignUp,
+  onPasswordReset,
+  onResendVerification,
+  onCheckVerification,
   onJoinFamily,
   onSubmitWish,
   onDeleteWish,
@@ -94,6 +106,13 @@ export function RoomModals({
   const [colorIndex, setColorIndex] = useState(0);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  // Email / password auth local state
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'reset'>('login');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [localAuthNotice, setLocalAuthNotice] = useState<string | null>(null);
+
   // Secret Santa join/edit local state
   const [santaName, setSantaName] = useState('');
   const [santaWish, setSantaWish] = useState('');
@@ -110,6 +129,7 @@ export function RoomModals({
     if (modal.type === 'join_family') {
       setFamilyCode(session?.familyId ?? '');
       setDisplayName(session?.displayName ?? user?.displayName?.split(' ')[0] ?? '');
+      setLocalAuthNotice(null);
     } else if (modal.type === 'write_letter') {
       setWishText(modal.editingWish?.body ?? '');
       setColorIndex(
@@ -184,19 +204,239 @@ export function RoomModals({
               Вход в семью
             </h2>
             {!user ? (
-              <div>
-                <p className="mb-5 text-sm leading-relaxed text-[#4d556e]">
-                  Войдите через Google, чтобы безопасно сохранять письма в облаке и скрывать имя
-                  дарителя до полуночи 1 января 2027 года.
+              <div className="space-y-4">
+                <p className="text-sm leading-relaxed text-[#4d556e]">
+                  Войдите через Google или по обычной почте, чтобы сохранять письма в облаке и
+                  скрывать имя дарителя до 1 января 2027 года.
                 </p>
+
                 <button
                   type="button"
                   disabled={busy}
                   onClick={onGoogleSignIn}
-                  className="w-full rounded-xl bg-[#e4475b] px-5 py-3 text-sm font-extrabold text-white transition-colors hover:bg-[#c73549] disabled:opacity-60"
+                  className="w-full rounded-xl bg-[#e4475b] px-5 py-2.5 text-sm font-extrabold text-white transition-colors hover:bg-[#c73549] disabled:opacity-60"
                 >
                   {busy ? 'Входим…' : 'Войти через Google'}
                 </button>
+
+                <div className="flex items-center gap-3">
+                  <span className="h-px flex-1 bg-[#e3d7c3]" />
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#7c8398]">
+                    или по почте
+                  </span>
+                  <span className="h-px flex-1 bg-[#e3d7c3]" />
+                </div>
+
+                {/* Mode switcher */}
+                {authMode !== 'reset' && (
+                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#f2e8d6] p-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('login');
+                        setLocalAuthNotice(null);
+                        onClearError();
+                      }}
+                      className={`rounded-lg py-1.5 text-xs font-extrabold transition-colors ${
+                        authMode === 'login'
+                          ? 'bg-white text-[#232a45] shadow-sm'
+                          : 'text-[#606880] hover:text-[#232a45]'
+                      }`}
+                    >
+                      Вход
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('register');
+                        setLocalAuthNotice(null);
+                        onClearError();
+                      }}
+                      className={`rounded-lg py-1.5 text-xs font-extrabold transition-colors ${
+                        authMode === 'register'
+                          ? 'bg-white text-[#232a45] shadow-sm'
+                          : 'text-[#606880] hover:text-[#232a45]'
+                      }`}
+                    >
+                      Регистрация
+                    </button>
+                  </div>
+                )}
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setLocalAuthNotice(null);
+                    onClearError();
+                    const trimmedEmail = emailInput.trim();
+                    if (!trimmedEmail) {
+                      setLocalAuthNotice('Введите адрес электронной почты.');
+                      return;
+                    }
+                    if (authMode === 'reset') {
+                      const ok = await onPasswordReset(trimmedEmail);
+                      if (ok) {
+                        setLocalAuthNotice('Письмо для сброса пароля отправлено на вашу почту.');
+                      }
+                      return;
+                    }
+                    if (!passwordInput) {
+                      setLocalAuthNotice('Введите пароль.');
+                      return;
+                    }
+                    if (authMode === 'register') {
+                      if (passwordInput.length < 6) {
+                        setLocalAuthNotice('Пароль должен содержать минимум 6 символов.');
+                        return;
+                      }
+                      if (passwordInput !== passwordConfirm) {
+                        setLocalAuthNotice('Пароли не совпадают.');
+                        return;
+                      }
+                      onEmailSignUp(trimmedEmail, passwordInput);
+                    } else {
+                      onEmailSignIn(trimmedEmail, passwordInput);
+                    }
+                  }}
+                  className="space-y-3"
+                >
+                  <div>
+                    <label htmlFor="auth-email" className="mb-1 block text-xs font-extrabold text-[#3c445c]">
+                      Электронная почта
+                    </label>
+                    <input
+                      id="auth-email"
+                      type="email"
+                      autoComplete="email"
+                      value={emailInput}
+                      onChange={(e) => setEmailInput(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full rounded-xl border-2 border-[#d9cdb8] bg-white px-3.5 py-2 text-sm font-bold text-[#232a45] outline-none focus:border-[#2f8f6b]"
+                    />
+                  </div>
+
+                  {authMode !== 'reset' && (
+                    <div>
+                      <label htmlFor="auth-password" className="mb-1 block text-xs font-extrabold text-[#3c445c]">
+                        Пароль
+                      </label>
+                      <input
+                        id="auth-password"
+                        type="password"
+                        autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                        value={passwordInput}
+                        onChange={(e) => setPasswordInput(e.target.value)}
+                        placeholder="Минимум 6 символов"
+                        className="w-full rounded-xl border-2 border-[#d9cdb8] bg-white px-3.5 py-2 text-sm font-bold text-[#232a45] outline-none focus:border-[#2f8f6b]"
+                      />
+                    </div>
+                  )}
+
+                  {authMode === 'register' && (
+                    <div>
+                      <label htmlFor="auth-password-confirm" className="mb-1 block text-xs font-extrabold text-[#3c445c]">
+                        Повторите пароль
+                      </label>
+                      <input
+                        id="auth-password-confirm"
+                        type="password"
+                        autoComplete="new-password"
+                        value={passwordConfirm}
+                        onChange={(e) => setPasswordConfirm(e.target.value)}
+                        placeholder="Повторите пароль"
+                        className="w-full rounded-xl border-2 border-[#d9cdb8] bg-white px-3.5 py-2 text-sm font-bold text-[#232a45] outline-none focus:border-[#2f8f6b]"
+                      />
+                    </div>
+                  )}
+
+                  {localAuthNotice && (
+                    <p className="rounded-xl bg-[#eef6f1] px-3 py-2 text-xs font-bold text-[#247254]">
+                      {localAuthNotice}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full rounded-xl bg-[#2f8f6b] px-4 py-2.5 text-sm font-extrabold text-white transition-colors hover:bg-[#247254] disabled:opacity-60"
+                  >
+                    {busy
+                      ? 'Подождите…'
+                      : authMode === 'login'
+                        ? 'Войти по почте'
+                        : authMode === 'register'
+                          ? 'Создать аккаунт'
+                          : 'Сбросить пароль'}
+                  </button>
+
+                  <div className="flex justify-center pt-0.5 text-xs font-bold text-[#606880]">
+                    {authMode === 'login' ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthMode('reset');
+                          setLocalAuthNotice(null);
+                          onClearError();
+                        }}
+                        className="hover:text-[#232a45] hover:underline"
+                      >
+                        Забыли пароль?
+                      </button>
+                    ) : authMode === 'reset' ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthMode('login');
+                          setLocalAuthNotice(null);
+                          onClearError();
+                        }}
+                        className="hover:text-[#232a45] hover:underline"
+                      >
+                        Вернуться ко входу
+                      </button>
+                    ) : null}
+                  </div>
+                </form>
+              </div>
+            ) : !emailVerified ? (
+              <div className="space-y-4">
+                <div className="flex items-start gap-3 rounded-xl border border-[#e3d7c3] bg-white p-4">
+                  <MailCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#2f8f6b]" aria-hidden="true" />
+                  <div className="space-y-1 text-sm text-[#3c445c]">
+                    <p className="font-extrabold text-[#232a45]">Подтвердите вашу почту</p>
+                    <p className="text-xs leading-relaxed text-[#5a627a]">
+                      Мы отправили письмо со ссылкой подтверждения на{' '}
+                      <strong className="text-[#232a45]">{user.email}</strong>. Откройте письмо
+                      (проверьте также папку «Спам»), перейдите по ссылке и нажмите кнопку ниже.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onCheckVerification}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#2f8f6b] px-4 py-2.5 text-sm font-extrabold text-white transition-colors hover:bg-[#247254] disabled:opacity-60"
+                >
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  {busy ? 'Проверяем…' : 'Я подтвердил(а) почту'}
+                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onResendVerification}
+                    className="flex-1 rounded-xl border border-[#d9cdb8] bg-white px-3 py-2 text-xs font-bold text-[#3c445c] transition-colors hover:bg-[#f2e8d6] disabled:opacity-60"
+                  >
+                    Отправить ещё раз
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onSignOut}
+                    className="rounded-xl border border-[#d9cdb8] bg-white px-3.5 py-2 text-xs font-bold text-[#c73549] transition-colors hover:bg-[#fcecef]"
+                  >
+                    Выйти
+                  </button>
+                </div>
               </div>
             ) : (
               <form
